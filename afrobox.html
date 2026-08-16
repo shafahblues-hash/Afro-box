@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Afro Chart Box</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="login-container" id="loginSection">
+        <h2>Welcome to Afro Chart Box</h2>
+        <input type="number" id="userId" placeholder="Enter 4-digit ID" min="1000" max="9999">
+        <input type="text" id="username" placeholder="Enter your username">
+        <button onclick="handleLogin()">Join Chat</button>
+        <div id="loginError" class="error"></div>
+    </div>
+
+    <div class="chat-container" id="chatSection">
+        <div class="header">
+            <div class="user-info">
+                <h2>Afro Chart Box 💬</h2>
+                <div class="current-user">Logged in as: <span id="currentUser"></span></div>
+            </div>
+            <button class="logout-btn" onclick="handleLogout()">Logout</button>
+        </div>
+        
+        <div class="online-users" id="onlineUsersPanel">
+            <h3>Online Members (<span id="onlineCount">0</span>)</h3>
+            <div id="onlineUsersList"></div>
+        </div>
+
+        <div class="chat-box" id="chatMessages"></div>
+        
+        <div class="input-area">
+            <input type="text" id="messageInput" placeholder="Type your message...">
+            <button onclick="sendMessage()">Send</button>
+        </div>
+
+        <div class="refresh-notice" id="refreshNotice">New messages!</div>
+    </div>
+
+    <script>
+        const ONLINE_KEY = 'afroChartOnlineUsers';
+        const MESSAGE_KEY = 'afroChartMessages';
+        const USER_KEY = 'afroChartCurrentUser';
+        
+        let currentUser = JSON.parse(localStorage.getItem(USER_KEY));
+        let messages = JSON.parse(localStorage.getItem(MESSAGE_KEY)) || [];
+        let presenceInterval, messagePollInterval;
+        let lastMessageCount = 0;
+
+        // Initialization
+        window.onload = () => {
+            if (currentUser) initializeChat();
+        };
+
+        function handleLogin() {
+            const userId = document.getElementById('userId').value;
+            const username = document.getElementById('username').value.trim();
+            const errorElement = document.getElementById('loginError');
+
+            if (!/^\d{4}$/.test(userId)) {
+                errorElement.textContent = 'Please enter a valid 4-digit ID';
+                return;
+            }
+
+            if (username.length < 2) {
+                errorElement.textContent = 'Username must be at least 2 characters';
+                return;
+            }
+
+            currentUser = { id: userId, name: username };
+            localStorage.setItem(USER_KEY, JSON.stringify(currentUser));
+            initializeChat();
+        }
+
+        function initializeChat() {
+            document.getElementById('loginSection').style.display = 'none';
+            document.getElementById('chatSection').style.display = 'block';
+            document.getElementById('currentUser').textContent = `${currentUser.name} (ID: ${currentUser.id})`;
+            
+            messages = JSON.parse(localStorage.getItem(MESSAGE_KEY)) || [];
+            lastMessageCount = messages.length;
+            loadMessages();
+            
+            startPresenceUpdates();
+            startMessagePolling();
+            window.addEventListener('beforeunload', handleUserLeave);
+        }
+
+        function startPresenceUpdates() {
+            updatePresence();
+            presenceInterval = setInterval(updatePresence, 2000);
+        }
+
+        function updatePresence() {
+            let onlineUsers = JSON.parse(localStorage.getItem(ONLINE_KEY)) || {};
+            onlineUsers[currentUser.id] = {
+                name: currentUser.name,
+                lastSeen: Date.now()
+            };
+
+            // Cleanup inactive users (10 seconds)
+            Object.keys(onlineUsers).forEach(userId => {
+                if (Date.now() - onlineUsers[userId].lastSeen > 10000) {
+                    delete onlineUsers[userId];
+                }
+            });
+
+            localStorage.setItem(ONLINE_KEY, JSON.stringify(onlineUsers));
+            updateOnlineList(onlineUsers);
+        }
+
+        function updateOnlineList(onlineUsers) {
+            const list = document.getElementById('onlineUsersList');
+            const count = Object.keys(onlineUsers).length;
+            
+            list.innerHTML = Object.values(onlineUsers)
+                .map(user => `
+                    <div class="online-user">
+                        <div class="online-dot"></div>
+                        ${user.name} (${user.lastSeen ? 'Online' : ''})
+                    </div>
+                `).join('');
+
+            document.getElementById('onlineCount').textContent = count;
+        }
+
+        function startMessagePolling() {
+            messagePollInterval = setInterval(checkForNewMessages, 2000);
+        }
+
+        function checkForNewMessages() {
+            const storedMessages = JSON.parse(localStorage.getItem(MESSAGE_KEY)) || [];
+            if (storedMessages.length > lastMessageCount) {
+                showRefreshNotice();
+                messages = storedMessages;
+                loadMessages();
+                lastMessageCount = storedMessages.length;
+            }
+        }
+
+        function loadMessages() {
+            const chatMessages = document.getElementById('chatMessages');
+            chatMessages.innerHTML = '';
+            
+            messages.forEach(msg => {
+                const isCurrentUser = msg.userId === currentUser.id;
+                const messageDiv = document.createElement('div');
+                messageDiv.className = `message ${isCurrentUser ? 'user-message' : 'other-message'}`;
+                
+                messageDiv.innerHTML = `
+                    <div class="message-header">
+                        <span class="sender">${msg.username}</span>
+                        <span class="timestamp">${new Date(msg.timestamp).toLocaleTimeString()}</span>
+                    </div>
+                    <div class="message-content">${msg.text}</div>
+                `;
+                
+                chatMessages.appendChild(messageDiv);
+            });
+            
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        function sendMessage() {
+            const messageInput = document.getElementById('messageInput');
+            const messageText = messageInput.value.trim();
+
+            if (messageText) {
+                const newMessage = {
+                    text: messageText,
+                    userId: currentUser.id,
+                    username: currentUser.name,
+                    timestamp: new Date().toISOString()
+                };
+
+                messages.push(newMessage);
+                localStorage.setItem(MESSAGE_KEY, JSON.stringify(messages));
+                messageInput.value = '';
+                lastMessageCount = messages.length;
+                loadMessages();
+            }
+        }
+
+        function showRefreshNotice() {
+            const notice = document.getElementById('refreshNotice');
+            notice.style.display = 'block';
+            setTimeout(() => notice.style.display = 'none', 2000);
+        }
+
+        function handleLogout() {
+            clearInterval(presenceInterval);
+            clearInterval(messagePollInterval);
+            handleUserLeave();
+            localStorage.removeItem(USER_KEY);
+            location.reload();
+        }
+
+        function handleUserLeave() {
+            let onlineUsers = JSON.parse(localStorage.getItem(ONLINE_KEY)) || {};
+            delete onlineUsers[currentUser.id];
+            localStorage.setItem(ONLINE_KEY, JSON.stringify(onlineUsers));
+        }
+
+        // Enter key handler
+        document.getElementById('messageInput').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') sendMessage();
+        });
+    </script>
+</body>
+</html>
